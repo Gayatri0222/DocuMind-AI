@@ -10,70 +10,121 @@ from config import (OLLAMA_API_KEY, OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_NUM_CT
 from documents import split_text_into_chunks
 
 
-# ==================== OLLAMA CONNECTION ====================
+# ==================== OPENROUTER CONNECTION ====================
+
+from config import OPENROUTER_API_KEY, OPENROUTER_BASE_URL
 
 class OllamaError(RuntimeError):
-    """Ollama is not running, the model is missing, or the reply was unusable."""
+    """AI provider connection or response error."""
 
 
 class LLMHandler:
-    def __init__(self, base_url=OLLAMA_BASE_URL, model=OLLAMA_MODEL):
-        self.base_url = base_url
+    def __init__(self, base_url=OPENROUTER_BASE_URL, model=OLLAMA_MODEL):
+        self.base_url = base_url.rstrip("/")
         self.model = model
         self.session = requests.Session()
-        self.session.trust_env = False  # never route localhost through a system proxy
-        if OLLAMA_API_KEY:  # only needed for Ollama Cloud (the deployed app)
-            self.session.headers["Authorization"] = f"Bearer {OLLAMA_API_KEY}"
+
+        self.session.headers.update({
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://documind-ai.streamlit.app",
+            "X-Title": "DocuMind AI",
+        })
 
     def status(self):
-        """Return (is_running, is_model_downloaded)."""
-        try:
-            response = self.session.get(f"{self.base_url}/api/tags", timeout=3)
-            response.raise_for_status()
-            names = {item["name"] for item in response.json().get("models", [])}
-        except (requests.RequestException, ValueError, KeyError):
-            return False, False
-        if OLLAMA_API_KEY:  # cloud models are never "downloaded"
-            return True, True
-        wanted = self.model if ":" in self.model else f"{self.model}:latest"
-        return True, wanted in names
+        """Return compatible health status."""
+        configured = bool(OPENROUTER_API_KEY)
+        return configured, configured
 
     def chat(self, messages, schema=None, max_tokens=600, think=False):
         payload = {
             "model": self.model,
             "messages": messages,
+            "temperature": 0.1,
+            "max_tokens": max_tokens,
             "stream": False,
-            "options": {"temperature": 0.1, "num_predict": max_tokens, "num_ctx": OLLAMA_NUM_CTX},
         }
-        if think is not None:
-            payload["think"] = think  # False = answer directly, no long reasoning
+
+        # Ask for JSON when generating structured summaries.
         if schema:
-            payload["format"] = schema  # forces valid JSON in this shape
+            payload["response_format"] = {
+                "type": "json_object"
+            }
+
         try:
-            response = self.session.post(f"{self.base_url}/api/chat", json=payload, timeout=OLLAMA_TIMEOUT)
-        except requests.ConnectionError as error:
-            raise OllamaError("Could not connect to Ollama. Start the Ollama app and try again.") from error
+            response = self.session.post(
+                f"{self.base_url}/chat/completions",
+                json=payload,
+                timeout=OLLAMA_TIMEOUT,
+            )
+
         except requests.Timeout as error:
-            raise OllamaError("The model took too long to respond. Try a smaller model.") from error
+            raise OllamaError(
+                "The AI model took too long to respond. Please try again."
+            ) from error
+
         except requests.RequestException as error:
-            raise OllamaError("The request to Ollama failed.") from error
+            raise OllamaError(
+                "Could not connect to OpenRouter. Check your internet connection."
+            ) from error
 
-        if response.status_code in (401, 403):
-            raise OllamaError("Ollama refused the request. Check OLLAMA_API_KEY and your plan.")
+        if response.status_code == 401:
+            raise OllamaError(
+                "Invalid OpenRouter API key. Check your Streamlit Secrets."
+            )
+
+        if response.status_code == 402:
+            raise OllamaError(
+                "OpenRouter requires credits for this request. "
+                "Check that the selected model is free."
+            )
+
+        if response.status_code == 403:
+            raise OllamaError(
+                "OpenRouter rejected the request. Check your API key permissions."
+            )
+
         if response.status_code == 429:
-            raise OllamaError("Ollama Cloud usage limit reached. Please try again later.")
-        if response.status_code == 404:
-            raise OllamaError(f"Model '{self.model}' is not downloaded. Run: ollama pull {self.model}")
-        if not response.ok:
-            raise OllamaError(f"Ollama returned an error ({response.status_code}): {response.text[:200]}")
-        try:
-            content = response.json()["message"]["content"].strip()
-        except (ValueError, KeyError, TypeError) as error:
-            raise OllamaError("Ollama sent an unreadable reply.") from error
-        if not content:
-            raise OllamaError("The model returned an empty reply. Please try again.")
-        return content
+            raise OllamaError(
+                "OpenRouter free-model limit reached or provider is busy. "
+                "Please try again later."
+            )
 
+        if response.status_code == 404:
+            raise OllamaError(
+                f"OpenRouter model '{self.model}' was not found or is unavailable."
+            )
+
+        if not response.ok:
+            raise OllamaError(
+                f"OpenRouter error ({response.status_code}): "
+                f"{response.text[:300]}"
+            )
+
+        try:
+            data = response.json()
+            content = data["choices"][0]["message"]["content"]
+
+            if isinstance(content, list):
+                content = "".join(
+                    item.get("text", "")
+                    for item in content
+                    if isinstance(item, dict)
+                )
+
+            content = content.strip()
+
+        except (ValueError, KeyError, IndexError, TypeError) as error:
+            raise OllamaError(
+                "OpenRouter returned an unreadable response."
+            ) from error
+
+        if not content:
+            raise OllamaError(
+                "The AI model returned an empty reply. Please try again."
+            )
+
+        return content
 
 # ==================== SAFETY CHECKS ====================
 

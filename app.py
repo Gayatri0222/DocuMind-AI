@@ -185,22 +185,20 @@ with st.sidebar:
 
 # ---------------- HEADER ----------------
 if not health["ollama_running"]:
-    model_state = "🔴 Ollama is not running"
+    model_state = "AI provider not configured"
 elif not health["model_available"]:
-    model_state = "🟠 Model not downloaded"
+    model_state = "AI model unavailable"
 else:
-    model_state = f"🟢 {health['model']}"
+    model_state = f"Connected: {health['model']}"
 
 st.markdown(f'<div class="hero"><div><div class="title">📄 DocuMind <span>AI</span></div>'
             f'<div class="sub">Intelligent Document Assistant: summaries and cited answers from your own files.</div>'
             f'</div><div class="pill">{escape(model_state)}</div></div>', unsafe_allow_html=True)
 
 if not health["ollama_running"]:
-    st.markdown('<div class="notice">Start the Ollama app to get summaries and answers. '
-                'You can still upload and index documents.</div>', unsafe_allow_html=True)
+    st.warning("Configure your OpenRouter API key in Streamlit Secrets to enable AI features.")
 elif not health["model_available"]:
-    st.markdown(f'<div class="notice">Download the model once: <code>ollama pull {escape(health["model"])}</code></div>',
-                unsafe_allow_html=True)
+    st.warning("The configured OpenRouter model is currently unavailable. Please try again later.")
 
 if not ready:
     st.markdown('<div class="cards">'
