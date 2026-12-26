@@ -1,0 +1,29 @@
+# Virtual environments
+.venv/
+venv/
+env/
+# Caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+# Private settings
+.env
+.streamlit/secrets.toml
+# Uploaded documents, indexes and temporary files
+data/
+uploads/
+*.tmp
+*.log
+*.npy
+*.faiss
+# Local model files
+models/
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.onnx
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/

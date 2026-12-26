@@ -1,0 +1,19 @@
+NIMBUS ORCHARD ANALYTICS - EMPLOYEE HANDBOOK (fictional company, demo document)
+
+About the company
+Nimbus Orchard Analytics was founded in 2019 by Arjun Rao and is based in Pune. The company builds demand forecasting tools for fruit and vegetable distributors. The chief executive officer is Kavita Menon. The company website is https://www.example.com/nimbus-orchard.
+
+Working hours and remote work
+The standard working week is 40 hours. Core hours, when everyone should be available, are 11:00 to 16:00. Employees may work remotely up to three days per week after completing their first 90 days. Tuesday is the common office day for all teams.
+
+Leave policy
+Each employee receives 24 days of paid annual leave and 10 days of sick leave per calendar year. Up to 8 unused annual leave days can be carried into the next year. Carried days expire on 31 March. Leave longer than five consecutive days must be requested at least three weeks in advance.
+
+Learning and development
+Every employee has an annual learning budget of 30,000 rupees for courses, books and conferences. Claims must be submitted with receipts within 60 days of the purchase.
+
+Information security
+Company laptops must use disk encryption and a password manager. Customer data must never be copied to personal devices or uploaded to public AI services. A suspected security incident must be reported to the security team within one hour.
+
+Performance reviews
+Reviews take place twice a year, in April and October. Each review covers goals, feedback from two colleagues and a development plan for the next six months.

@@ -1,0 +1,12 @@
+fastapi==0.168.4
+uvicorn==0.58.0
+python-multipart==0.0.37
+pydantic==2.14.4
+streamlit==1.69.0
+requests==2.34.2
+python-dotenv==1.2.4
+sentence-transformers==6.3.0
+torch==2.16.0
+faiss-cpu==1.16.1
+numpy==2.4.6
+PyMuPDF==2.3
