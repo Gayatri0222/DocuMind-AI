@@ -51,7 +51,7 @@ py -3.12 -m venv .venv
 Or double-click `run.bat` (macOS/Linux: `bash run.sh`).
 
 - App: http://localhost:8501
-- **Live demo:** https://documind-ai-fd2x8gje7jmnh4whhmivbx.streamlit.app/
+- **Live demo:** [https://documind-ai-fd2x8gje7jmnh4whhmivbx.streamlit.app/](https://documind-ai-kqnru8naqo6y3rbdjr3pby.streamlit.app/)
 - API docs: http://127.0.0.1:8000/docs
 
 ## Deploy free on Streamlit Community Cloud
