@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from ai import LLMHandler, OllamaError, RAGPipeline, Summarizer
+from ai import AIError, LLMHandler, RAGPipeline, Summarizer
 from config import MAX_UPLOAD_MB
 from documents import DocumentError, DocumentLibrary, DocumentNotFound
 from search import Embedder, EmbeddingError, VectorStore
@@ -132,7 +132,7 @@ class Services:
         self.llm = llm or LLMHandler()
         store = VectorStore(self.embedder)
         kwargs = {"data_dir": data_dir} if data_dir else {}
-        self.library = DocumentLibrary(store, Summarizer(self.llm), **kwargs)
+        self.library = DocumentLibrary(store, Summarizer(self.llm, self.embedder), **kwargs)
         self.rag = RAGPipeline(store, self.llm)
 
 
@@ -154,7 +154,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="DocuMind AI API", version="2.0.0", lifespan=lifespan,
-              description="Local document intelligence: upload, summarise and chat.")
+              description="Document intelligence: upload, summarise and chat.")
 
 
 @app.exception_handler(Exception)
@@ -263,6 +263,6 @@ def chat(request: ChatRequest, services: Services = Depends(get_services)):
     try:
         return services.rag.answer(request.question, [t.model_dump() for t in request.history],
                                    request.document_ids)
-    except (OllamaError, EmbeddingError) as error:
+    except (AIError, EmbeddingError) as error:
         logger.warning("Chat unavailable: %s", error)
         raise HTTPException(503, str(error))

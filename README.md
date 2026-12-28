@@ -7,10 +7,11 @@ Upload PDF or TXT files, get automatic summaries, and ask questions answered fro
 - Automatic summary, key topics, takeaways, dates and facts
 - Chat with your documents, including follow-up questions
 - Sources with file name, page number and relevance score
-- Runs locally with Ollama: no API key needed
+- Free: a built-in engine needs no API key, account or credits
+- Optional: Groq free plan for written answers
 
 ## Tech stack
-Python, Streamlit, FastAPI, Pydantic, Ollama, Sentence Transformers (`all-MiniLM-L6-v2`), FAISS, PyMuPDF
+Python, Streamlit, FastAPI, Pydantic, Sentence Transformers (`all-MiniLM-L6-v2`), FAISS, PyMuPDF, Groq free plan (optional)
 
 ## How it works
 ```mermaid
@@ -21,7 +22,7 @@ flowchart LR
   D --> E[FAISS index]
   Q[Question] --> E
   E --> F[Best passages]
-  F --> G[Language model]
+  F --> G[Built-in engine or Groq]
   G --> H[Answer with citations]
 ```
 This method is called retrieval-augmented generation (RAG). Search combines meaning (65%) and keyword matching (35%).
@@ -35,18 +36,16 @@ This method is called retrieval-augmented generation (RAG). Search combines mean
 | `backend.py` | FastAPI endpoints |
 | `documents.py` | Reading, chunking and saving documents |
 | `search.py` | Embeddings and FAISS search |
-| `ai.py` | Model connection, answers and summaries |
+| `ai.py` | Answers, summaries and the optional Groq connection |
+| `local_ai.py` | Built-in free engine |
 | `config.py` | Settings |
 
 ## Run locally (Windows)
-Install [Python 3.12](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download), then:
+Install [Python 3.12](https://www.python.org/downloads/), then:
 
 ```
-git clone https://github.com/YOUR-USERNAME/DocuMind-AI.git
-cd DocuMind-AI
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-ollama pull qwen3.5:2b-q4_K_M
 .venv\Scripts\python -m streamlit run app.py --server.address 127.0.0.1
 ```
 Or double-click `run.bat` (macOS/Linux: `bash run.sh`).
@@ -55,18 +54,22 @@ Or double-click `run.bat` (macOS/Linux: `bash run.sh`).
 - **Live demo:** https://documind-ai-fd2x8gje7jmnh4whhmivbx.streamlit.app/
 - API docs: http://127.0.0.1:8000/docs
 
-## Deploy on Streamlit Community Cloud
-Ollama cannot run there, so the deployed app uses Ollama Cloud.
-1. Create a key at https://ollama.com/settings/keys
+## Deploy free on Streamlit Community Cloud
+1. Push these files to GitHub.
 2. Create an app on https://share.streamlit.io with main file `app.py` and Python 3.12.
-3. Add this secret:
-```
-OLLAMA_API_KEY = "your_key"
-```
+3. Deploy. No secrets are needed.
 
-There is no login and all visitors share one document library, so do not upload private files. With a cloud key, document text is sent to Ollama's servers.
+### Optional: written answers
+Create a key at https://console.groq.com/keys (no card) and add it under the app's Secrets:
+```
+GROQ_API_KEY = "your_key"
+```
+If Groq is busy or its free limit is used up, the app falls back to the built-in engine.
+
+There is no login and all visitors share one document library, so do not upload private files. With a Groq key, document text is sent to Groq's servers.
 
 ## Limitations
+- The built-in engine quotes sentences from your document; it does not rephrase or reason
 - Scanned PDFs and images are not read
 - Answers can be wrong, so check the sources
 - Single shared library, no user accounts

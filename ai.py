@@ -1,130 +1,70 @@
-"""AI: talk to the model, answer questions with citations, and write summaries."""
+"""AI: answer questions with citations and write summaries."""
 import json
+import logging
 import re
 
 from pydantic import BaseModel, ValidationError
 import requests
 
-from config import (OLLAMA_API_KEY, OLLAMA_BASE_URL, OLLAMA_MODEL, OLLAMA_NUM_CTX, OLLAMA_TIMEOUT,
-                    SECTION_CHARS, TOP_K)
+from config import GROQ_API_KEY, GROQ_BASE_URL, GROQ_MODEL, GROQ_TIMEOUT, SECTION_CHARS, TOP_K
 from documents import split_text_into_chunks
+import local_ai
+
+logger = logging.getLogger("documind")
 
 
-# ==================== OPENROUTER CONNECTION ====================
+# ==================== AI CONNECTION ====================
 
-from config import OPENROUTER_API_KEY, OPENROUTER_BASE_URL
+BUILT_IN = "Built-in engine (free)"
+FALLBACK_NOTE = ("The free AI service was busy or unavailable, so this was built directly "
+                 "from your document.")
 
-class OllamaError(RuntimeError):
-    """AI provider connection or response error."""
+
+class AIError(RuntimeError):
+    """The optional online AI service could not be used."""
 
 
 class LLMHandler:
-    def __init__(self, base_url=OPENROUTER_BASE_URL, model=OLLAMA_MODEL):
-        self.base_url = base_url.rstrip("/")
-        self.model = model
-        self.session = requests.Session()
+    """Optional Groq free plan. Without a key the app uses the built-in engine."""
 
-        self.session.headers.update({
-            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://documind-ai.streamlit.app",
-            "X-Title": "DocuMind AI",
-        })
+    def __init__(self, api_key=GROQ_API_KEY, base_url=GROQ_BASE_URL, model=GROQ_MODEL):
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.online = bool(api_key)
+        self.model = f"{model} (Groq free)" if self.online else BUILT_IN
+        self.model_id = model
+        self.session = requests.Session()
+        self.session.headers.update({"Authorization": f"Bearer {api_key}"})
 
     def status(self):
-        """Return compatible health status."""
-        configured = bool(OPENROUTER_API_KEY)
-        return configured, configured
+        """Always ready: the built-in engine needs nothing."""
+        return True, True
 
     def chat(self, messages, schema=None, max_tokens=600, think=False):
-        payload = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": 0.1,
-            "max_tokens": max_tokens,
-            "stream": False,
-        }
-
-        # Ask for JSON when generating structured summaries.
+        if not self.online:
+            raise AIError("No online AI key is set.")
+        payload = {"model": self.model_id, "messages": messages, "temperature": 0.1,
+                   "max_completion_tokens": max_tokens}
+        if "gpt-oss" in self.model_id:  # reasoning models spend tokens thinking first
+            payload.update(reasoning_effort="low", include_reasoning=False,
+                           max_completion_tokens=max_tokens + 800)
         if schema:
-            payload["response_format"] = {
-                "type": "json_object"
-            }
-
+            payload["response_format"] = {"type": "json_object"}
         try:
-            response = self.session.post(
-                f"{self.base_url}/chat/completions",
-                json=payload,
-                timeout=OLLAMA_TIMEOUT,
-            )
-
-        except requests.Timeout as error:
-            raise OllamaError(
-                "The AI model took too long to respond. Please try again."
-            ) from error
-
+            response = self.session.post(f"{self.base_url}/chat/completions", json=payload,
+                                         timeout=GROQ_TIMEOUT)
         except requests.RequestException as error:
-            raise OllamaError(
-                "Could not connect to OpenRouter. Check your internet connection."
-            ) from error
-
-        if response.status_code == 401:
-            raise OllamaError(
-                "Invalid OpenRouter API key. Check your Streamlit Secrets."
-            )
-
-        if response.status_code == 402:
-            raise OllamaError(
-                "OpenRouter requires credits for this request. "
-                "Check that the selected model is free."
-            )
-
-        if response.status_code == 403:
-            raise OllamaError(
-                "OpenRouter rejected the request. Check your API key permissions."
-            )
-
-        if response.status_code == 429:
-            raise OllamaError(
-                "OpenRouter free-model limit reached or provider is busy. "
-                "Please try again later."
-            )
-
-        if response.status_code == 404:
-            raise OllamaError(
-                f"OpenRouter model '{self.model}' was not found or is unavailable."
-            )
-
+            raise AIError("Could not connect to the online AI service.") from error
         if not response.ok:
-            raise OllamaError(
-                f"OpenRouter error ({response.status_code}): "
-                f"{response.text[:300]}"
-            )
-
+            raise AIError(f"Online AI service error {response.status_code}: {response.text[:300]}")
         try:
-            data = response.json()
-            content = data["choices"][0]["message"]["content"]
-
-            if isinstance(content, list):
-                content = "".join(
-                    item.get("text", "")
-                    for item in content
-                    if isinstance(item, dict)
-                )
-
-            content = content.strip()
-
-        except (ValueError, KeyError, IndexError, TypeError) as error:
-            raise OllamaError(
-                "OpenRouter returned an unreadable response."
-            ) from error
-
+            content = (response.json()["choices"][0]["message"]["content"] or "").strip()
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+            raise AIError("The online AI service returned an unreadable response.") from error
         if not content:
-            raise OllamaError(
-                "The AI model returned an empty reply. Please try again."
-            )
-
+            raise AIError("The online AI service returned an empty reply.")
         return content
+
 
 # ==================== SAFETY CHECKS ====================
 
@@ -175,6 +115,8 @@ class RAGPipeline:
         """Make follow-ups such as 'and when was it?' searchable."""
         if not history:
             return question
+        if not self.llm.online:
+            return self._join_with_previous(question, history)
         transcript = "\n".join(f"{turn['role']}: {turn['content'][:400]}" for turn in history[-6:])
         try:
             rewritten = self.llm.chat(
@@ -182,11 +124,18 @@ class RAGPipeline:
                  {"role": "user", "content": f"{transcript}\nLast question: {question}"}],
                 max_tokens=100,
             )
-        except OllamaError:
-            previous = [turn["content"] for turn in history if turn["role"] == "user"]
-            return f"{previous[-1]} {question}" if previous else question
+        except AIError:
+            return self._join_with_previous(question, history)
         rewritten = rewritten.splitlines()[0].strip().strip('"')
         return rewritten if 0 < len(rewritten) <= 300 else question
+
+    @staticmethod
+    def _join_with_previous(question, history):
+        """Without an AI rewrite, add the previous question only to follow-ups."""
+        follow_up = len(question.split()) <= 4 or re.match(r"(?i)(and|also|what about|how about)\b", question) \
+            or re.search(r"(?i)\b(it|they|them|that|those|these|he|she|his|her|its|their)\b", question)
+        previous = [turn["content"] for turn in history if turn["role"] == "user"]
+        return f"{previous[-1]} {question}"[:600] if follow_up and previous else question
 
     def answer(self, question, history=None, document_ids=None):
         query = self.standalone_question(question, history or [])
@@ -223,10 +172,24 @@ class RAGPipeline:
             f"{'page ' + str(s['page']) if s['page'] else 'text file'}\n{s['excerpt']}"
             for s in sources
         )
-        reply = self.llm.chat([
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": f"PASSAGES:\n{context}\n\nQUESTION: {query}"},
-        ])
+        reply, note = None, None
+        if self.llm.online:
+            try:
+                reply = self.llm.chat([
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": f"PASSAGES:\n{context}\n\nQUESTION: {query}"},
+                ])
+            except AIError as error:
+                logger.warning("Using the built-in engine: %s", error)
+                note = FALLBACK_NOTE
+        if reply is None:  # built-in engine: quote the best sentences
+            reply = local_ai.answer_from_sources(query, sources, self.vector_store.embedder)
+            if not reply:
+                return self._not_found(query)
+            cited = {int(n) for n in re.findall(r"(?<!\\)\[(\d+)\]", reply)}
+            for source in sources:
+                source["cited"] = source["number"] in cited
+            return self._result(reply, query, sources, note)
         if "NOT_FOUND" in reply:
             return self._not_found(query)
 
@@ -305,8 +268,9 @@ def parse_summary(reply):
 
 
 class Summarizer:
-    def __init__(self, llm, section_chars=SECTION_CHARS):
+    def __init__(self, llm, embedder, section_chars=SECTION_CHARS):
         self.llm = llm
+        self.embedder = embedder
         self.section_chars = section_chars
 
     def _notes(self, text):
@@ -316,6 +280,17 @@ class Summarizer:
         )[: self.section_chars // 2 - 10]  # guarantees two notes fit in one section
 
     def summarize(self, pages, progress=lambda message: None):
+        if self.llm.online:
+            try:
+                return self._summarize_online(pages, progress)
+            except AIError as error:
+                logger.warning("Using the built-in engine: %s", error)
+                progress("Online AI busy: using the built-in engine")
+                return {**local_ai.summarize(pages, self.embedder), "warning": FALLBACK_NOTE}
+        progress("Picking the most important sentences")
+        return local_ai.summarize(pages, self.embedder)
+
+    def _summarize_online(self, pages, progress):
         full_text = "\n".join(page["text"] for page in pages)
         parts = build_sections(pages, self.section_chars)
 
@@ -331,9 +306,8 @@ class Summarizer:
 
         progress("Writing the summary")
         messages = [{"role": "system", "content": FINAL_PROMPT}, {"role": "user", "content": parts[0]}]
-        # Some Ollama versions ignore `format` for Qwen models when thinking is off,
-        # so the second attempt leaves thinking at the model's default.
-        for think, max_tokens in ((False, 1600), (None, 5000)):
+        # A second attempt with more room if the first reply was cut off or not valid JSON.
+        for think, max_tokens in ((False, 1600), (None, 3000)):
             try:
                 reply = self.llm.chat(messages, schema=Summary.model_json_schema(),
                                       max_tokens=max_tokens, think=think)
@@ -341,11 +315,11 @@ class Summarizer:
                 break
             except (json.JSONDecodeError, ValidationError):
                 continue
-            except OllamaError as error:
+            except AIError as error:
                 if "empty reply" not in str(error) or think is None:
                     raise
         else:
-            raise OllamaError("The model did not return a valid summary. Try again or use a larger model.")
+            raise AIError("The model did not return a valid summary. Try again or use a larger model.")
 
         data = summary.model_dump()
         # Grounding check: drop facts containing numbers that are not in the document.

@@ -7,18 +7,11 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
-# OpenRouter AI
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "").strip()
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openrouter/free")
-OPENROUTER_TIMEOUT = int(os.getenv("OPENROUTER_TIMEOUT", "180"))
-
-# Backward-compatible names used by existing backend/frontend
-OLLAMA_API_KEY = OPENROUTER_API_KEY
-OLLAMA_BASE_URL = OPENROUTER_BASE_URL
-OLLAMA_MODEL = OPENROUTER_MODEL
-OLLAMA_NUM_CTX = 8192
-OLLAMA_TIMEOUT = OPENROUTER_TIMEOUT
+# Optional online AI (Groq free plan, no card). Leave the key empty to use the built-in engine.
+GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+GROQ_TIMEOUT = int(os.getenv("GROQ_TIMEOUT", "60"))
 
 # Embeddings and retrieval
 EMBEDDING_MODEL = os.getenv(
